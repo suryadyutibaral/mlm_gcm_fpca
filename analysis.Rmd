@@ -29,7 +29,7 @@ source("Rfunctions_gcm_fpca.R")
 begin <- Sys.time()
 
 n_vals   <- c(100, 200, 500)
-tp_vals  <- c(12, 30)
+tp_vals  <- c(3, 5, 7, 12, 30)
 cor_vals <- c(0, 0.3, 0.8)
 eps_vals <- c(.25, .5, 1)
 
@@ -139,7 +139,7 @@ plot_simulation_metric(
 begin <- Sys.time()
 
 n_vals   <- c(100, 200, 500)
-tp_vals  <- c(12, 30)
+tp_vals  <- c(3, 5, 7, 12, 30)
 cor_vals <- c(0, 0.3, 0.8)
 eps_vals <- c(.25, .5, 1)
 
@@ -278,7 +278,7 @@ plot_aligned_efunctions(list_best_cond, f1_t, f2_t, n_mc, T_grid = time)
 begin <- Sys.time()
 
 n_vals   <- c(100, 200, 500)
-tp_vals  <- c(12, 30)
+tp_vals  <- c(3, 5, 7, 12, 30)
 cor_vals <- c(0, 0.3, 0.8)
 eps_vals <- c(.25, .5, 1)
 
@@ -395,7 +395,7 @@ plot_simulation_metric2(
 begin <- Sys.time()
 
 n_vals   <- c(100, 200, 500)
-tp_vals  <- c(12, 30)
+tp_vals  <- c(3, 5, 7, 12, 30)
 cor_vals <- c(0, 0.3, 0.8)
 eps_vals <- c(.25, .5, 1)
 

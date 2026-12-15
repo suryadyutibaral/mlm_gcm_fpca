@@ -4,6 +4,101 @@ library(ggplot2)
 library(dplyr)
 library(tidyr)
 
+# Fit metrics for FPCA
+calculate_CCC <- function(Y, Y_hat = NULL, fpca = NULL) {
+
+  Y <- as.matrix(Y)
+
+  # Check inputs
+  if (is.null(Y_hat) && is.null(fpca)) {
+    stop("Provide either Y_hat or fpca.")
+  }
+
+  if (!is.null(Y_hat) && !is.null(fpca)) {
+    stop("Provide either Y_hat or fpca, not both.")
+  }
+
+  # Obtain predicted trajectories and marginal means
+  if (!is.null(fpca)) {
+    
+    if(nrow(fpca$phi) > ncol(Y)){
+    fpca$phi <- ConvertSupport(fromGrid = fpca$workGrid,
+                                      toGrid = seq(0, 1, length.out = ncol(Y)),
+                                      phi = fpca$phi)
+    fpca$mu <- ConvertSupport(fromGrid = fpca$workGrid,
+                                      toGrid = seq(0, 1, length.out = ncol(Y)),
+                                      phi = fpca$mu)
+    }
+
+    Y_hat <- fpca$xiEst %*% t(fpca$phi) + fpca$mu
+
+    mu_hat <- matrix(
+      fpca$mu,
+      nrow = nrow(Y),
+      ncol = ncol(Y),
+      byrow = TRUE
+    )
+
+  } else {
+
+    Y_hat <- as.matrix(Y_hat)
+
+    mu_hat <- matrix(
+      colMeans(Y_hat),
+      nrow = nrow(Y),
+      ncol = ncol(Y),
+      byrow = TRUE
+    )
+  }
+
+  # Check dimensions
+  if (!all(dim(Y) == dim(Y_hat))) {
+    stop("Y and Y_hat must have the same dimensions.")
+  }
+
+  if (!all(dim(Y) == dim(mu_hat))) {
+    stop("Marginal mean predictions must match dimensions of Y.")
+  }
+
+  # Sample sizes
+  n <- nrow(Y)
+  N <- length(Y)
+
+  # Individual-level squared errors
+  squared_err <- rowSums((Y - Y_hat)^2, na.rm = TRUE)
+
+  # Marginal mean squared errors
+  avg_squared_err <- rowSums((Y - mu_hat)^2, na.rm = TRUE)
+
+  # Denominator components
+  obs_m_obsmean <- sum((Y - mean(Y, na.rm = TRUE))^2, na.rm = TRUE)
+
+  est_m_estmean <- sum((Y_hat - mean(Y_hat, na.rm = TRUE))^2, na.rm = TRUE)
+
+  denom <- obs_m_obsmean +
+           est_m_estmean +
+           N * (mean(Y, na.rm = TRUE) - mean(Y_hat, na.rm = TRUE))^2
+
+  # CCC indices
+  CCC <- 1 - sum(squared_err) / denom
+
+  Avg_CCC <- 1 - sum(avg_squared_err) / denom
+
+  # Pseudo R-squared
+  Pseudo_R2 <- cor(
+    as.vector(Y),
+    as.vector(mu_hat), 
+    use = "pairwise.complete.obs"
+  )^2
+  
+  # Return results
+  return(c(
+    CCC = CCC,
+    Avg_CCC = Avg_CCC,
+    Pseudo_R2 = Pseudo_R2
+  ))
+}
+
 bin_time_matrix <- function(Y, time_old, time_new, check = FALSE) {
   
   stopifnot(length(time_old) == ncol(Y))
@@ -88,16 +183,10 @@ train_test_split <- function(Y, prop_train = 0.5) {
 
 
 introduce_missingness <- function(Y, missingness = 0.1, full = TRUE) {
-  # Y: matrix of size (n_subjects × n_timepoints) OR vector
-  # missingness: proportion of time points to be set missing
-  # full: if TRUE → induce missingness across entire dataset
-  #       if FALSE → induce missingness per subject
-  
   Y_missing <- Y
   is_vector <- is.null(nrow(Y))
   
   if (is_vector) {
-    # vector case
     n_subj <- 1
     n_time <- length(Y)
   } else {
@@ -105,29 +194,36 @@ introduce_missingness <- function(Y, missingness = 0.1, full = TRUE) {
     n_time <- ncol(Y)
   }
   
+  if (n_time <= 1 && missingness > 0) {
+    stop("Cannot introduce missingness without creating all-NA subjects when n_time <= 1.")
+  }
+  
   if (full) {
-    # ---- Full dataset missingness ----
     total_points <- n_subj * n_time
-    n_missing <- ceiling(missingness * total_points)
+    max_missing <- total_points - n_subj  # leave at least 1 per subject
+    n_missing <- min(ceiling(missingness * total_points), max_missing)
     
-    # Randomly select global positions
-    miss_idx <- sample(total_points, n_missing, replace = FALSE)
-    
-    # Convert to matrix indices
     if (is_vector) {
+      keep_idx <- sample(n_time, 1)
+      pool <- setdiff(seq_len(n_time), keep_idx)
+      miss_idx <- sample(pool, n_missing, replace = FALSE)
       Y_missing[miss_idx] <- NA
     } else {
-      row_idx <- ((miss_idx - 1) %% n_subj) + 1
-      col_idx <- ((miss_idx - 1) %/% n_subj) + 1
-      Y_missing[cbind(row_idx, col_idx)] <- NA
+      # Protect 1 random column per row
+      keep_cols <- sample(n_time, n_subj, replace = TRUE)
+      keep_linear <- (keep_cols - 1) * n_subj + seq_len(n_subj)
+      pool <- setdiff(seq_len(total_points), keep_linear)
+      
+      miss_idx <- sample(pool, n_missing, replace = FALSE)
+      Y_missing[miss_idx] <- NA  # R matrices are column-major, so linear indexing works directly
     }
     
   } else {
-    # ---- Subject-by-subject missingness ----
-    for (i in 1:n_subj) {
-      n_missing <- ceiling(missingness * n_time)
-      miss_idx <- sample(1:n_time, n_missing, replace = FALSE)
-      
+    # Cap n_missing at n_time - 1 so at least 1 timepoint remains
+    n_missing <- min(ceiling(missingness * n_time), n_time - 1)
+    
+    for (i in seq_len(n_subj)) {
+      miss_idx <- sample(seq_len(n_time), n_missing, replace = FALSE)
       if (is_vector) {
         Y_missing[miss_idx] <- NA
       } else {
@@ -197,7 +293,7 @@ run_mc <- function(iter, n, time_points, cor_ss, sigma_eps, f1_t, f2_t){
   Ly_quad <- lapply(seq_len(nrow(Y_quad)), function(i) Y_quad[i,])
   Lt_quad <- lapply(seq_len(nrow(Y_quad)), function(i) time)
 
-  fpca_quad <- FPCA(Ly_quad, Lt_quad)
+  fpca_quad <- suppressWarnings(suppressMessages(FPCA(Ly_quad, Lt_quad)))
 
   fit_ng <- ConvertSupport(
     fromGrid = fpca_quad$workGrid,
@@ -210,6 +306,8 @@ run_mc <- function(iter, n, time_points, cor_ss, sigma_eps, f1_t, f2_t){
   
   ise <- compare_efunctions_ise(true_phi = cbind(f1_t, f2_t), est_phi = fit_ng, T = time)$ise
   names(ise) <- c("ise_f1", "ise_f2")
+  
+  fpca_fit_vals <- calculate_CCC(Y = Y_quad, fpca = fpca_quad)
 
   # ----- Lavaan Setup -----
   dat_lav <- as.data.frame(Y_test)
@@ -261,7 +359,7 @@ run_mc <- function(iter, n, time_points, cor_ss, sigma_eps, f1_t, f2_t){
 
   fit_vals <- f$fit[c("cfi","bic","rmsea","logl","npar","df")]
 
-  list(fit_est = c(pe_vals, vare_mean, fit_vals, ise), phi = cbind(loading1, loading2))
+  list(fit_est = c(pe_vals, vare_mean, fit_vals, ise, fpca_fit_vals), phi = cbind(loading1, loading2))
 }
 
 
@@ -562,10 +660,13 @@ plot_simulation_metric <- function(summary_df,
     
     tp = list(
       conds = c(
+        "n500_tp3_cor0_eps0.25",
+        "n500_tp5_cor0_eps0.25",
+        "n500_tp7_cor0_eps0.25",
         "n500_tp12_cor0_eps0.25",
         "n500_tp30_cor0_eps0.25"
       ),
-      x_vals = c(12,30),
+      x_vals = c(3, 5, 7, 12,30),
       xlab = "Time Points"
     ),
     
@@ -819,13 +920,16 @@ plot_simulation_metric2 <- function(summary_df1,
       x_vals = c(100,200,500),
       xlab = "Sample Size (n)"
     ),
-    
+
     tp = list(
       conds = c(
+        "n500_tp3_cor0_eps0.25",
+        "n500_tp5_cor0_eps0.25",
+        "n500_tp7_cor0_eps0.25",
         "n500_tp12_cor0_eps0.25",
         "n500_tp30_cor0_eps0.25"
       ),
-      x_vals = c(12,30),
+      x_vals = c(3, 5, 7, 12,30),
       xlab = "Time Points"
     ),
     

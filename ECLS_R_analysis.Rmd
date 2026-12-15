@@ -17,7 +17,7 @@ library(lme4)
 library(MASS)
 source("Rfunctions_gcm_fpca.R")
 
-load("C:/Users/surya/Box/class/STA250/edudat/ECLSK_98_99_K8_CHILD_v1_0.rdata")
+load("C:/Users/surya/Box/class/Winter Quarter 2026/STA250/edudat/ECLSK_98_99_K8_CHILD_v1_0.rdata")
 ecls <- ECLSK_98_99_K8_CHILD_v1_0
 ```
 

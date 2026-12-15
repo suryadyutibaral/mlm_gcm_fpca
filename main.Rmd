@@ -38,25 +38,25 @@ set.seed(12)
 
 # Relevant parameters to be modified
 n_subj <- 500
-time <- seq(0, 1, length.out = 12)
+time <- seq(0, 1, length.out = 30)
+n_time <- length(time)
 rho_ss2 <- 0     # correlation between slope and slope 2
 
 # ----- Functions -------
 #f1_t <- sqrt(48/7) * time - (3/4) * (sqrt(48/7))
 #f2_t <- sqrt(5) * time^2
 
-f1_t <- fit_ng_ht[,1]
-f2_t <- fit_ng_ht[,2]
+#f1_t <- fit_ng_ht[,1]
+#f2_t <- fit_ng_ht[,2]
 
-#f1_t <- sqrt(12) * time - sqrt(12)/2
-#f2_t <- rep(1, n_time)
+f1_t <- sqrt(12) * time - sqrt(12)/2
+f2_t <- rep(1, n_time)
 ```
 
 
 # The Rest
 ```{r}
-n_time <- length(time)
-missingness = .3
+missingness = 0.3
 
 # ----- fixed effects -----
 beta_s <- 1
@@ -141,6 +141,7 @@ fit_ng <- ConvertSupport(fromGrid = fpca_quad$workGrid,
                                       toGrid = time,
                                       phi = fpca_quad$phi)
 plot(fpca_quad)
+calculate_CCC(Y = Y_quad, fpca = fpca_quad)
 ```
 ```{r eval=FALSE, include=FALSE}
 # ----- Apply FPCA -----
